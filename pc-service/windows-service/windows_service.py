@@ -61,7 +61,7 @@ def set_output(name):
     print("Default output switching is not implemented yet:",name)
 
 async def media_sessions():
-    from winsdk.windows.media.control import GlobalSystemMediaTransportControlsSessionManager
+    from winrt.windows.media.control import GlobalSystemMediaTransportControlsSessionManager
     manager=await GlobalSystemMediaTransportControlsSessionManager.request_async()
     result=[]
     for s in manager.get_sessions():
@@ -76,7 +76,7 @@ async def media_sessions():
             try:
                 stream=await p.thumbnail.open_read_async()
                 n=min(int(stream.size),8*1024*1024)
-                from winsdk.windows.storage.streams import DataReader
+                from winrt.windows.storage.streams import DataReader
                 reader=DataReader(stream); await reader.load_async(n)
                 raw=bytearray(n); reader.read_bytes(raw)
                 im=Image.open(io.BytesIO(raw)).convert("RGB"); im.thumbnail((240,240))
