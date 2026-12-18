@@ -44,19 +44,49 @@ def endpoint():
     d=AudioUtilities.GetSpeakers()
     return d.Activate(IAudioEndpointVolume._iid_,CLSCTX_ALL,None).QueryInterface(IAudioEndpointVolume)
 def volume():
-    try: return round(endpoint().GetMasterVolumeLevelScalar()*100)
-    except Exception: return None
-def set_volume(p):
-    try: endpoint().SetMasterVolumeLevelScalar(max(0,min(100,int(p)))/100.0,None)
-    except Exception as e: print("Volume unavailable:",e)
-def devices():
+    initialized = False
     try:
+        from comtypes import CoInitialize, CoUninitialize
+        CoInitialize()
+        initialized = True
+        return round(endpoint().GetMasterVolumeLevelScalar() * 100)
+    except Exception as e:
+        print("Volume read unavailable:", e)
+        return None
+    finally:
+        if initialized:
+            CoUninitialize()
+
+def set_volume(p):
+    initialized = False
+    try:
+        from comtypes import CoInitialize, CoUninitialize
+        CoInitialize()
+        initialized = True
+        endpoint().SetMasterVolumeLevelScalar(max(0, min(100, int(p))) / 100.0, None)
+    except Exception as e:
+        print("Volume write unavailable:", e)
+    finally:
+        if initialized:
+            CoUninitialize()
+
+def devices():
+    initialized = False
+    try:
+        from comtypes import CoInitialize, CoUninitialize
         from pycaw.pycaw import AudioUtilities
-        default=AudioUtilities.GetSpeakers()
-        did=getattr(default,"id",None)
-        return [{"name":d.id,"description":d.FriendlyName,"is_default":d.id==did}
-                for d in AudioUtilities.GetAllDevices() if getattr(d,"id",None)]
-    except Exception as e: print("Audio enumeration:",e); return []
+        CoInitialize()
+        initialized = True
+        default = AudioUtilities.GetSpeakers()
+        did = getattr(default, "id", None)
+        return [{"name": d.id, "description": d.FriendlyName, "is_default": d.id == did}
+                for d in AudioUtilities.GetAllDevices() if getattr(d, "id", None)]
+    except Exception as e:
+        print("Audio enumeration:", e)
+        return []
+    finally:
+        if initialized:
+            CoUninitialize()
 def set_output(name):
     print("Default output switching is not implemented yet:",name)
 
