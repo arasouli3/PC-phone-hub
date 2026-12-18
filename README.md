@@ -1,97 +1,112 @@
 # PC Phone Hub
 
-PC Phone Hub is an Android-to-Linux desktop companion. The Android app provides a landscape control surface for PC telemetry, touchpad input, media and audio controls, and phone messaging/contact synchronization. The Linux service integrates with desktop input/audio/media tooling and stores synchronized phone data locally.
+PC Phone Hub is a small Android-to-Linux companion project. It pairs an Android phone with a Linux desktop over a USB-connected Android Debug Bridge (ADB) reverse TCP tunnel. The Android app provides a landscape control surface; the Linux service supplies desktop integration and a local SMS/contacts store.
 
-> **Project status:** This is an early, single-device implementation. The documentation describes the current source snapshot; it does not imply that every feature has been validated across devices.
+> **Project status:** This repository documents the code in the supplied project snapshot. It is an early, single-device implementation rather than a packaged product. See [current functionality and limitations](docs/FEATURES.md) before relying on any feature.
 
-## Current functionality
+## What it currently does
 
-- PC telemetry: CPU utilization/temperature where available, NVIDIA GPU utilization/temperature, RAM utilization, and local/public IP information.
-- Touchpad: pointer movement, tap/left click, right click, and two-finger scrolling.
-- Media: MPRIS player metadata and play/pause, next, and previous controls through `playerctl`.
-- Audio: read/change default sink volume and switch output devices through `pactl`.
-- SMS and contacts: SMS history synchronization, incoming SMS handling, contacts and SIM metadata synchronization, and desktop-composed SMS requests forwarded to the phone.
-- Calls: incoming-call notifications and Android-side helper functions.
-- Desktop SMS client: PySide6 conversations/contact interface with light, dark, and automatic themes.
+- **PC status:** streams CPU utilization, CPU package temperature when available, NVIDIA GPU utilization/temperature, RAM utilization, and local/public IP information to the phone.
+- **Touchpad:** sends pointer movement, tap/click, right-click, and two-finger scroll commands from the phone to the Linux desktop.
+- **Media:** reads MPRIS-compatible player metadata/artwork through `playerctl` and sends play/pause, next, and previous commands.
+- **Audio:** reads and changes the default PulseAudio/PipeWire sink volume and switches the default output device.
+- **SMS and contacts:** reads SMS history, receives SMS broadcasts, synchronizes contacts and SIM details to the PC, and queues SMS messages composed in the desktop GUI for sending through the phone.
+- **Calls:** displays incoming-call notifications on the PC and contains Android call helper code for call actions.
+- **Desktop SMS client:** provides a PySide6 conversation/contact interface with light, dark, and automatic themes.
 
-Some controls remain incomplete. Drag-to-select is currently a no-op on the Linux service side. The PC daemon also assumes NVIDIA NVML support and Linux input/audio tooling.
+Some controls are incomplete; in particular, drag-to-select is currently a no-op on the Linux service side. The project also assumes an NVIDIA GPU and Linux input/audio tooling in its current implementation. See [FEATURES.md](docs/FEATURES.md).
 
 ## Architecture
 
 ```text
-Android app (Kotlin)
-    | ADB reverse TCP 5577
-    | newline-delimited JSON over TCP
-Linux service (Python: sensor_daemon.py)
-    |-- CPU/GPU/RAM telemetry
-    |-- ydotool / uinput input integration
-    |-- playerctl media and pactl audio integration
-    |-- SMS/contact/SIM synchronization
-    |
-    +-- SQLite store (~/.local/share/phonepchub/sms.db)
-            ^
-            |
-       PySide6 desktop SMS client (sms_gui.py)
+┌──────────────────────────┐       ADB reverse TCP 5577       ┌───────────────────────────┐
+│ Android app              │◄────────────────────────────────►│ Linux PC service           │
+│ Kotlin / Android SDK     │    newline-delimited JSON/TCP    │ Python sensor_daemon.py    │
+│                          │                                  │                           │
+│ - Touchpad UI            │                                  │ - CPU / GPU / RAM metrics  │
+│ - Media & volume UI      │                                  │ - ydotool / uinput input   │
+│ - SMS / contacts / SIM   │                                  │ - playerctl / pactl audio  │
+│ - Phone/call receivers   │                                  │ - SMS / contacts handlers  │
+└──────────────────────────┘                                  └─────────────┬─────────────┘
+                                                                          │
+                                                        ┌─────────────────┴────────────┐
+                                                        │                              │
+                                               ┌────────▼────────┐          ┌─────────▼────────┐
+                                               │ SQLite store    │          │ PySide6 desktop  │
+                                               │ ~/.local/share/ │◄────────►│ SMS client       │
+                                               │ phonepchub/     │          │ sms_gui.py       │
+                                               └─────────────────┘          └──────────────────┘
 ```
 
-The daemon listens on `127.0.0.1:5577`. The launcher configures `adb reverse tcp:5577 tcp:5577`, so the phone reaches the PC service through the authorized USB debugging connection. The protocol is newline-delimited JSON over TCP and is not intended to be exposed to a network.
+The PC daemon listens only on `127.0.0.1:5577`. `start.sh` configures `adb reverse tcp:5577 tcp:5577`, allowing the phone app to connect to the PC-side service through the USB debugging channel. The protocol is newline-delimited JSON over a TCP socket; it is not an Internet-facing API.
 
-See [Architecture](docs/ARCHITECTURE.md) for protocol and component details.
+More detail: [architecture and protocol](docs/ARCHITECTURE.md).
 
 ## Requirements
 
 ### Linux PC
 
-- Linux desktop session, Python 3.10+, and `python3-venv`.
+- A recent Linux desktop session.
+- Python 3.10+ and `python3-venv`.
 - Android Platform Tools (`adb`).
-- NVIDIA driver/NVML support for the current GPU telemetry implementation.
+- NVIDIA proprietary driver/NVML support for the current GPU telemetry implementation.
 - `ydotool`, `playerctl`, `pactl`, and `notify-send`.
-- Access to `/dev/uinput` for scroll input injection.
-- PulseAudio or PipeWire with PulseAudio compatibility for audio controls.
+- Access to `/dev/uinput` for scroll input injection; appropriate permissions may need to be configured by the administrator.
+- A PulseAudio- or PipeWire-Pulse-compatible audio server for volume/output controls.
 
-### Android phone / build environment
+The Python setup script installs the project's Python packages into a local `.venv`. It does not install Linux system tools or GPU drivers.
 
-- Android 9 (API 28) or newer.
-- USB debugging enabled and authorized on the PC.
-- Android Studio, JDK 17, Android SDK 34; Android Gradle Plugin 8.2.2 and Kotlin Gradle plugin 1.9.22.
+### Android phone
+
+- Android 9 (API 28) or newer, matching the app's `minSdk`.
+- USB debugging enabled and the phone authorized for ADB on the PC.
+- Install/build support through Android Studio (Android Gradle Plugin 8.2.2, Kotlin Gradle plugin 1.9.22, JDK 17, Android SDK 34).
+- Grant only the Android permissions needed for the features you intend to use. SMS, contacts, phone state, and call-related permissions are sensitive.
 
 ## Installation
 
-1. Install Linux system dependencies (see [Installation Guide](docs/INSTALLATION.md)).
-2. From the repository root, run `./pc-service/install.sh`. This creates a local `pc-service/.venv` and installs Python packages.
-3. Open `android-app/` in Android Studio, sync Gradle, and install the `app` module on the phone.
-4. Connect the phone over USB, enable USB debugging, and authorize the PC.
-5. Run `./start.sh` from the repository root, then launch PC Hub on the phone.
-6. To run the desktop SMS client separately: `pc-service/.venv/bin/python pc-service/sms_gui.py`.
+See the step-by-step [installation guide](docs/INSTALLATION.md). In brief:
 
-See [Installation](docs/INSTALLATION.md) for complete instructions and troubleshooting.
+1. Install the Linux system tools and Android Platform Tools.
+2. Run `pc-service/install.sh` to create the local Python environment and install Python packages.
+3. Open `android-app/` in Android Studio, allow Gradle sync, and build/install the `app` module on the phone.
+4. Enable USB debugging, connect and authorize the phone, then run `./start.sh` from the repository root.
+5. Launch PC Hub on the phone. The app should show a connected status when the service is running.
 
-## Privacy and security
+To open the desktop SMS client separately:
 
-- SMS messages, contacts, and SIM metadata are stored in plaintext SQLite at `~/.local/share/phonepchub/sms.db`; the application does not encrypt this database.
-- Android permissions include sensitive SMS, contacts, phone-state, and calling capabilities. Grant only what you intend to use.
-- The PC daemon binds to loopback and relies on ADB USB authorization. Do not expose it on a public/untrusted interface without authentication, transport security, and a threat model.
-- The daemon queries `https://api.ipify.org` to display the public IP.
-- Never commit local databases, personal phone data, signing keys, credentials, or machine-specific settings.
+```bash
+pc-service/.venv/bin/python pc-service/sms_gui.py
+```
+
+## Data and privacy
+
+- SMS messages, contacts, and SIM metadata are stored in a local SQLite database at `~/.local/share/phonepchub/sms.db`.
+- The database is not encrypted by this application. Protect the Linux user account and its backups accordingly.
+- The Android app requests access to SMS, contacts, phone state, and calling capabilities. Review Android permission prompts carefully.
+- The PC service binds to loopback and is intended to be reached through ADB reverse. Do **not** change it to listen on a public or untrusted network without adding authentication, transport security, and a threat model.
+- The service periodically queries `https://api.ipify.org` to display the public IP address.
+- Do not commit local databases, signing keys, credentials, personal phone data, or machine-specific configuration.
 
 ## Repository layout
 
-- `android-app/`: Android Kotlin application and resources.
-- `pc-service/`: Linux Python daemon, SQLite store, and PySide6 desktop client.
-- `docs/`: architecture, installation, and current feature notes.
-- `start.sh`: ADB reverse setup and PC service launcher.
+```text
+.
+├── android-app/       # Android application (Kotlin and Android resources)
+├── pc-service/        # Linux Python service, SQLite store, and desktop SMS GUI
+├── docs/              # Architecture, installation, and feature notes
+├── start.sh           # ADB reverse + PC service launcher
+└── .gitignore
+```
 
 ## Known limitations
 
-- NVIDIA NVML is initialized unconditionally; systems without a supported NVIDIA GPU may fail to start the service.
-- Drag start/end commands are currently no-ops on the PC side.
-- USB/ADB transport only; no Wi-Fi pairing, TLS, or Internet relay.
-- One active phone connection at a time.
-- The protocol has no application-level authentication or encryption.
-- SMS queue status is not a carrier delivery receipt.
-- Android API/permission compatibility should be reviewed for newer Android releases.
-- No automated test suite is included in this source snapshot.
+- The PC telemetry code initializes NVML and selects NVIDIA GPU 0 at import time; an NVIDIA GPU with working driver/NVML is currently required.
+- The Linux service currently implements drag start/end as no-ops.
+- `start.sh` uses USB ADB reverse; Wi-Fi pairing and remote Internet access are not implemented.
+- There is no automated test suite in the supplied snapshot. Validate on a test phone and desktop before daily use.
+- Android target SDK is currently API 28. Review and update platform compatibility, permission handling, and Play distribution requirements before publishing an app build.
 
 ## License
 
-No license is included. Public visibility does not grant permission to reuse, modify, or distribute the source. Add a license only after choosing the terms you want.
+No license is currently included. Unless a license is added by the copyright holder, the source is publicly viewable but standard copyright restrictions still apply.
