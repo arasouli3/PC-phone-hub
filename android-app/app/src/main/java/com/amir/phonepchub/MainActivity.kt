@@ -432,11 +432,16 @@ class MainActivity : Activity() {
         val gpu = json.getJSONObject("gpu")
         val ramPercent = json.getDouble("ram_percent")
         val cpuUsage = cpu.getDouble("usage_percent")
-        val cpuTemp = cpu.optDouble("package_temp_c", -1.0)
+        val cpuTemp = cpu.optDouble("package_temp_c", Double.NaN)
+        val cpuTempLabel = if (cpuTemp.isFinite() && cpuTemp >= 0.0) {
+            "%.0f°C".format(cpuTemp)
+        } else {
+            "N/A"
+        }
         val gpuUsage = gpu.getInt("usage_percent")
         val gpuTemp = gpu.getInt("temp_c")
         mainHandler.post {
-            cpuText.text = "CPU: %.0f%%  %.0f°C".format(cpuUsage, cpuTemp)
+            cpuText.text = "CPU: %.0f%%  %s".format(cpuUsage, cpuTempLabel)
             gpuText.text = "GPU: %d%%  %d°C".format(gpuUsage, gpuTemp)
             ramText.text = "RAM: %.0f%%".format(ramPercent)
         }
